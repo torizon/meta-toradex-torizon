@@ -9,7 +9,7 @@ SRC_URI += " \
     file://tzn-mqtt.service \
 "
 
-SRCREV = "399921f329588564d2c8f53c19466814fcbb3d3e"
+SRCREV = "beb1af7c833572e83e46608279097fae374d1762"
 SRCREV:use-head-next = "${AUTOREV}"
 
 S = "${WORKDIR}/git"
