@@ -139,6 +139,7 @@ EOF
         partition_count=$(expr $partition_count + 1)
     done
     # Create a SYNAIMG-flash.tar.gz file with SYNAIMG, usb-tool and recovery folder inside.
+    rm -rf ${DEPLOY_DIR_IMAGE}/${SYNAIMG_DEPLOY_SUBDIR}-flash
     install -d ${DEPLOY_DIR_IMAGE}/${SYNAIMG_DEPLOY_SUBDIR}-flash
     (
         cd ${DEPLOY_DIR_IMAGE}
@@ -150,6 +151,12 @@ EOF
     )
 }
 do_image_ota_ext4[depends] += "syna-metadata:do_deploy syna-usb-tool:do_deploy"
+
+# The append above rewrites the SYNAIMG that do_image_synaimg deploys (vendor
+# A/B lists, rootfs subimages) and packs SYNAIMG-flash.tar.gz from it, so it
+# must run after do_image_synaimg, and again whenever that task re-runs (e.g. a
+# preboot or bootloader-only change); otherwise the tarball keeps stale images.
+do_image_ota_ext4[depends] += "${PN}:do_image_synaimg"
 
 # Ensure do_image_synaimg runs after do_image_ostree completes since both copy from IMAGE_ROOTFS,
 # and if they run simultaneously it can cause FileNotFoundError on temporary files created by rsync/tar.
