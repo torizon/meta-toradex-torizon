@@ -20,19 +20,27 @@ SRC_URI:append:luna-sl1680 = " \
     file://0001-dhd_linux-fix-issue-which-freezes-sl1680-chips-board.patch;patchdir=drivers/synaptics \
 "
 
-# 0001-dhd_linux-fix-issue-which-freezes-sl1680-chips-board.patch touches
-# drivers/synaptics/net/wireless/bcmdhd/dhd_linux.c, which lives inside a nested
-# git repo (drivers/synaptics has its own .git). kernel-yocto.bbclass's do_patch
-# only understands patchdir="kernel-meta" as a special case (see find_patches() in
+# Applies to every Synaptics machine, see do_patch:append below
+SRC_URI += "file://0001-drm-syna-allocate-atomic-state-before-registering.patch;patchdir=drivers/synaptics"
+
+# These patches touch drivers/synaptics, which is a nested git repo (it has its
+# own .git). kernel-yocto.bbclass's do_patch only understands
+# patchdir="kernel-meta" as a special case (see find_patches() in
 # kernel-yocto.bbclass) - any other patchdir value, including ours, is silently
 # excluded from the applied series instead of being applied or erroring out. The
-# patchdir parameter above only serves to keep it out of that automatic series;
-# apply it for real here, directly against the nested repo. do_patch can re-run
-# without a fresh do_unpack, so skip it when already applied.
+# patchdir parameter above only serves to keep them out of that automatic series;
+# apply them for real here, directly against the nested repo. do_patch can re-run
+# without a fresh do_unpack, so skip each one when already applied.
 do_patch:append:luna-sl1680() {
     ( cd ${S}/drivers/synaptics && \
       p=${WORKDIR}/0001-dhd_linux-fix-issue-which-freezes-sl1680-chips-board.patch && \
       { git apply --reverse --check $p 2>/dev/null || git apply $p; } )
+}
+
+do_patch:append() {
+    ( cd ${S}/drivers/synaptics && \
+      p=${WORKDIR}/0001-drm-syna-allocate-atomic-state-before-registering.patch && \
+      { git apply --reverse --check $p 2>/dev/null || git apply $p; } ) || exit 1
 }
 
 # Synaptics kernel recipe is overwriting INITRAMFS_IMAGE
