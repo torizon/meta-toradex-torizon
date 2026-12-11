@@ -1,0 +1,84 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+#
+# Keep the machine ID of a system whose /etc is transient.
+#
+# With "transient = true" in the [etc] group of prepare-root.conf, /etc is an
+# overlay whose upper directory is on /run, so systemd would generate a new
+# /etc/machine-id on every boot. Keep the ID in /ostree/.machine-id on the
+# physical root instead, outside every deployment so that it survives updates
+# and rollbacks, and hand it to systemd as the system.machine_id credential,
+# which PID 1 imports from /run/credentials/@initrd/ before it sets up the
+# machine ID (systemd 254 or later). The first boot generates the ID, or keeps
+# the one in the deployment's /etc after an update from a persistent /etc.
+#
+# It runs after the rootfs module has mounted the physical root and before the
+# ostree module runs ostree-prepare-root.
+
+MACHINEID_PATH="ostree/.machine-id"
+MACHINEID_CRED_DIR="/run/credentials/@initrd"
+MACHINEID_PREPARE_ROOT_CFG="/usr/lib/ostree/prepare-root.conf"
+
+machineid_enabled() {
+	[ -d "${ROOTFS_DIR}/ostree" ] || return 1
+	[ -f "${MACHINEID_PREPARE_ROOT_CFG}" ] || return 1
+
+	transient="$(sed -n -e '/^\[etc\]/,/^\[.*\]/ {s/^transient[[:space:]]*=[[:space:]]*\([^[:space:]]*\)/\1/p}' "${MACHINEID_PREPARE_ROOT_CFG}")"
+	[ "${transient}" = "true" ] || [ "${transient}" = "1" ]
+}
+
+# 32 lowercase hexadecimal characters, not all zero (machine-id(5)).
+machineid_valid() {
+	case "$1" in
+	"" | *[!0-9a-f]*) return 1 ;;
+	esac
+	[ "${#1}" -eq 32 ] && [ "$1" != "00000000000000000000000000000000" ]
+}
+
+# A random (version 4) UUID from the kernel, without the dashes, which is the
+# form systemd generates. Shell builtins only: busybox's od, for one, only
+# takes -A, -N and -t when it is built with CONFIG_DESKTOP.
+machineid_new() {
+	IFS=- read -r a b c d e < /proc/sys/kernel/random/uuid && printf '%s\n' "$a$b$c$d$e"
+}
+
+# The first line of a regular file: a FIFO or a device node in its place
+# would block the boot.
+machineid_read() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 0
+	read -r line < "$1"
+	printf '%s\n' "${line}"
+}
+
+machineid_run() {
+	file="${ROOTFS_DIR}/${MACHINEID_PATH}"
+	id="$(machineid_read "${file}")"
+
+	if ! machineid_valid "${id}"; then
+		if [ -e "${file}" ] || [ -L "${file}" ]; then
+			msg "Ignoring the invalid machine ID in /${MACHINEID_PATH}"
+		fi
+		# Keep the ID of a system that had a persistent /etc until this
+		# update, which is still in the deployment's /etc.
+		id=""
+		if [ -n "${bootparam_ostree}" ]; then
+			id="$(machineid_read "${ROOTFS_DIR}${bootparam_ostree}/etc/machine-id")"
+		fi
+		machineid_valid "${id}" || id="$(machineid_new)"
+		if ! machineid_valid "${id}"; then
+			msg "Could not generate a machine ID"
+			return 0
+		fi
+		rm -rf "${file}.tmp"
+		if printf '%s\n' "${id}" > "${file}.tmp" && sync && mv -fT "${file}.tmp" "${file}" && sync; then
+			info "Saved the machine ID to /${MACHINEID_PATH}"
+		else
+			rm -rf "${file}.tmp"
+			msg "Could not save the machine ID to /${MACHINEID_PATH}, it will change at the next boot"
+		fi
+	fi
+
+	mkdir -p "${MACHINEID_CRED_DIR}" && chmod 0700 "${MACHINEID_CRED_DIR}" &&
+		(umask 0077 && printf '%s' "${id}" > "${MACHINEID_CRED_DIR}/system.machine_id") ||
+		msg "Could not pass the machine ID to systemd"
+}

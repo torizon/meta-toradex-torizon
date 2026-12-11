@@ -7,6 +7,7 @@ PACKAGE_INSTALL = "initramfs-framework-base initramfs-module-udev \
 
 PACKAGE_INSTALL:append:cfs-support = "\
     initramfs-module-composefs \
+    initramfs-module-machineid \
 "
 
 # Additional firmware needed for splash screen on DisplayPort with Aquila AM69

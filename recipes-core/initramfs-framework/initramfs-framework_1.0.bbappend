@@ -12,6 +12,7 @@ SRC_URI += "\
 SRC_URI:append:cfs-support = "\
     file://composefs \
     file://80-composefs.conf \
+    file://machineid \
 "
 
 SRC_URI:remove:tegra = "\
@@ -26,6 +27,7 @@ PACKAGES:append = " \
 
 PACKAGES:append:cfs-support = "\
     initramfs-module-composefs \
+    initramfs-module-machineid \
 "
 
 SUMMARY:initramfs-module-plymouth = "initramfs support for plymouth"
@@ -46,6 +48,10 @@ FILES:initramfs-module-composefs = "\
 FILES:initramfs-module-composefs:append:cfs-signed = "\
     ${sysconfdir}/ostree/initramfs-root-binding.key \
 "
+
+SUMMARY:initramfs-module-machineid = "initramfs support for keeping the machine ID with a transient /etc"
+RDEPENDS:initramfs-module-machineid = "${PN}-base initramfs-module-composefs"
+FILES:initramfs-module-machineid = "/init.d/93-machineid"
 
 require initramfs-graphics.inc
 
@@ -79,6 +85,9 @@ do_install:append:cfs-support() {
     # Bundled into initramfs-module-composefs:
     install -m 0755 ${WORKDIR}/composefs ${D}/init.d/94-composefs
     sed -i -e 's/@@CFS_UPGRADE_ENABLE@@/${CFS_UPGRADE_ENABLE}/g' ${D}/init.d/94-composefs
+
+    # Keeps the machine ID when /etc is transient; runs before ostree-prepare-root:
+    install -m 0755 ${WORKDIR}/machineid ${D}/init.d/93-machineid
 
     # Bundled into initramfs-module-composefs:
     install -d ${D}${nonarch_libdir}/ostree/
