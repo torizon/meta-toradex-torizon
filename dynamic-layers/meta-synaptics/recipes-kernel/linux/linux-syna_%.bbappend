@@ -21,6 +21,9 @@ SRC_URI:append:luna-sl1680 = " \
     file://0001-avio-dhub-ratelimit-the-spurious-interrupt-message.patch;patchdir=drivers/synaptics \
 "
 
+# Applies to every Synaptics machine, see do_patch:append below
+SRC_URI += "file://0001-drm-syna-allocate-atomic-state-before-registering.patch;patchdir=drivers/synaptics"
+
 # These patches touch drivers/synaptics, which is a nested git repo (it has its
 # own .git). kernel-yocto.bbclass's do_patch only understands
 # patchdir="kernel-meta" as a special case (see find_patches() in
@@ -35,6 +38,12 @@ do_patch:append:luna-sl1680() {
                ${WORKDIR}/0001-avio-dhub-ratelimit-the-spurious-interrupt-message.patch; do
           git apply --reverse --check $p 2>/dev/null || git apply $p || exit 1
       done )
+}
+
+do_patch:append() {
+    ( cd ${S}/drivers/synaptics && \
+      p=${WORKDIR}/0001-drm-syna-allocate-atomic-state-before-registering.patch && \
+      { git apply --reverse --check $p 2>/dev/null || git apply $p; } ) || exit 1
 }
 
 # Synaptics kernel recipe is overwriting INITRAMFS_IMAGE

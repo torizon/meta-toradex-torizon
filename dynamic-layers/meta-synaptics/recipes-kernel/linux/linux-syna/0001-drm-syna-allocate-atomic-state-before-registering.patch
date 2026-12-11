@@ -1,0 +1,30 @@
+From: Eduardo Ferreira <eduardo.barbosa@toradex.com>
+Subject: [PATCH] drm: syna: allocate atomic state before registering the device
+
+drm_dev_register() exposes card0 to userspace before syna_late_load()
+runs drm_mode_config_reset(), so connectors, CRTCs and planes have no
+atomic state for a while. Any client that reads connector properties in
+that window (plymouthd at boot) dereferences a NULL connector->state in
+drm_atomic_connector_get_property() and oopses.
+
+Reset the mode config once the modeset entries exist, before the device
+is registered. The late reset stays, so the fastlogo handover is
+unchanged.
+
+Upstream-Status: Pending
+
+Signed-off-by: Eduardo Ferreira <eduardo.barbosa@toradex.com>
+---
+diff --git a/soc/berlin/modules/drm/drm_syna_modeset.c b/soc/berlin/modules/drm/drm_syna_modeset.c
+--- a/soc/berlin/modules/drm/drm_syna_modeset.c
++++ b/soc/berlin/modules/drm/drm_syna_modeset.c
+@@ -176,6 +176,9 @@ int syna_modeset_early_init(struct syna_drm_private *dev_priv)
+ 	//Enable zpos to be normalized
+ 	dev->mode_config.normalize_zpos = true;
+ 
++	/* userspace can query card0 as soon as it is registered */
++	drm_mode_config_reset(dev);
++
+ 	DRM_DEBUG_DRIVER("initialised\n");
+ 
+ 	return 0;
