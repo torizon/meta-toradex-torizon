@@ -7,15 +7,15 @@ inherit cargo cargo-update-recipe-crates systemd
 # Main source respository
 SRC_URI = " \
     git://github.com/torizon/rac.git;protocol=https;branch=main;name=rac \
-    git://github.com/toradex/tough.git;protocol=https;branch=rac;name=tough;destsuffix=tough \
+    git://github.com/toradex/tough.git;protocol=https;branch=rac-0.24;name=tough;destsuffix=tough \
     file://remote-access.service \
     file://client.toml \
 "
 
 SRCREV_FORMAT = "rac_tough"
 
-SRCREV_rac = "b42cd4336de7385586674b254a890d968b0507c7"
-SRCREV_tough = "bd1caa87c959309d680267f7f6bbed8f455fa810"
+SRCREV_rac = "da4a1a2631574fbadb46c3971fb39df091cb0f40"
+SRCREV_tough = "5702446c2f3ceef74aafd83af1166fd696b00f16"
 
 # Track the latest revisions on head-next builds.
 SRCREV_rac:use-head-next = "${AUTOREV}"
