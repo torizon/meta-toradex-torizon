@@ -1,0 +1,184 @@
+From 71d34e83fe8ea0b1252b4b405a84a8fe35b3d841 Mon Sep 17 00:00:00 2001
+From: Eduardo Ferreira <eduardo.barbosa@toradex.com>
+Date: Mon, 14 Dec 2026 13:26:43 -0300
+Subject: L4TLauncher: apply custom kernel arguments in Torizon boot
+
+TorizonCore Builder sets custom kernel arguments as torizon_bootargs_l
+and torizon_bootargs_r in uEnv.txt, which U-Boot prepends and appends
+to bootargs on other Torizon machines, but the Torizon boot ignored
+them. We do the same here, taking torizon_bootargs_l2/r2 on rollback,
+which ostree already writes for the previous deployment.
+
+Upstream-Status: Inappropriate [Torizon OS specific]
+
+Signed-off-by: Eduardo Ferreira <eduardo.barbosa@toradex.com>
+---
+ .../Application/L4TLauncher/L4TLauncher.c     | 104 ++++++++++++++++++
+ .../Application/L4TLauncher/L4TLauncher.h     |   6 +
+ 2 files changed, 110 insertions(+)
+
+diff --git a/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.c b/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.c
+index 638de5e..ddf7061 100644
+--- a/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.c
++++ b/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.c
+@@ -1257,6 +1257,67 @@ TorizonGetOverlays (
+   return Overlays;
+ }
+ 
++/**
++  Add the custom kernel arguments to the Torizon boot arguments.
++
++  Same as U-Boot's set_bootargs_custom2 on other Torizon machines:
++  torizon_bootargs_l is prepended and torizon_bootargs_r appended to
++  bootargs. TorizonCore Builder sets them in uEnv.txt.
++
++  @param[in]  Left      torizon_bootargs_l value, or NULL.
++  @param[in]  BootArgs  bootargs value, or NULL.
++  @param[in]  Right     torizon_bootargs_r value, or NULL.
++
++  @retval  The joined arguments, to be freed by the caller, or NULL if
++           there are no custom arguments (or no memory to add them), in
++           which case BootArgs is to be used as is.
++
++**/
++STATIC
++CHAR16 *
++TorizonJoinBootArgs (
++  IN CHAR16  *Left,
++  IN CHAR16  *BootArgs,
++  IN CHAR16  *Right
++  )
++{
++  CHAR16  *Parts[3];
++  CHAR16  *Joined = NULL;
++  CHAR16  *Tmp;
++  UINTN   Index;
++
++  if (((Left == NULL) || (*Left == CHAR_NULL)) &&
++      ((Right == NULL) || (*Right == CHAR_NULL)))
++  {
++    return NULL;
++  }
++
++  Parts[0] = Left;
++  Parts[1] = BootArgs;
++  Parts[2] = Right;
++  for (Index = 0; Index < ARRAY_SIZE (Parts); Index++) {
++    // Empty parts are skipped, so no stray blanks end up in the command
++    // line.
++    if ((Parts[Index] == NULL) || (*Parts[Index] == CHAR_NULL)) {
++      continue;
++    }
++
++    Tmp = CatSPrint (Joined, L"%s%s", (Joined == NULL) ? L"" : L" ", Parts[Index]);
++    if (Joined != NULL) {
++      FreePool (Joined);
++    }
++
++    // Out of memory: keep the original bootargs rather than a partial
++    // command line.
++    Joined = Tmp;
++    if (Joined == NULL) {
++      break;
++    }
++  }
++
++  return Joined;
++}
++
+ /**
+   Process the extlinux.conf file
+ 
+@@ -1291,6 +1352,9 @@ ProcessExtLinuxConfig (
+   CHAR16           *UEnvFDTDir = NULL;
+   CHAR16           *UEnvFDTFile = NULL;
+   CHAR16           *UEnvBootArgs = NULL;
++  CHAR16           *UEnvBootArgsL = NULL;
++  CHAR16           *UEnvBootArgsR = NULL;
++  CHAR16           *BootArgs;
+   CHAR16           *ConfPath = NULL;
+   BOOLEAN          Ascii;
+   UINTN            Index;
+@@ -1361,6 +1425,16 @@ ProcessExtLinuxConfig (
+             continue;
+           }
+ 
++          Status = CheckCommandString (CleanLine, UENV_KEY_BOOTARGS_L, &UEnvBootArgsL);
++          if (!EFI_ERROR (Status)) {
++            continue;
++          }
++
++          Status = CheckCommandString (CleanLine, UENV_KEY_BOOTARGS_R, &UEnvBootArgsR);
++          if (!EFI_ERROR (Status)) {
++            continue;
++          }
++
+           Status = CheckCommandString (CleanLine, UENV_KEY_FDTFILE, &UEnvFDTFile);
+           if (!EFI_ERROR (Status)) {
+             continue;
+@@ -1386,6 +1460,16 @@ ProcessExtLinuxConfig (
+             continue;
+           }
+ 
++          Status = CheckCommandString (CleanLine, UENV_KEY_BOOTARGS_L2, &UEnvBootArgsL);
++          if (!EFI_ERROR (Status)) {
++            continue;
++          }
++
++          Status = CheckCommandString (CleanLine, UENV_KEY_BOOTARGS_R2, &UEnvBootArgsR);
++          if (!EFI_ERROR (Status)) {
++            continue;
++          }
++
+           Status = CheckCommandString (CleanLine, UENV_KEY_FDTFILE2, &UEnvFDTFile);
+           if (!EFI_ERROR (Status)) {
+             continue;
+@@ -1472,6 +1556,26 @@ ProcessExtLinuxConfig (
+     BootConfig->NumberOfBootOptions = 1;
+     BootConfig->BootOptions[0].LinuxPath = UEnvKernelImage;
+     BootConfig->BootOptions[0].InitrdPath = UEnvRamDiskImage;
++
++    // On rollback the custom arguments come from the *2 keys, like the
++    // rest of the previous deployment's settings.
++    BootArgs = TorizonJoinBootArgs (UEnvBootArgsL, UEnvBootArgs, UEnvBootArgsR);
++    if (BootArgs != NULL) {
++      if (UEnvBootArgs != NULL) {
++        FreePool (UEnvBootArgs);
++      }
++
++      UEnvBootArgs = BootArgs;
++    }
++
++    if (UEnvBootArgsL != NULL) {
++      FreePool (UEnvBootArgsL);
++    }
++
++    if (UEnvBootArgsR != NULL) {
++      FreePool (UEnvBootArgsR);
++    }
++
+     BootConfig->BootOptions[0].BootArgs = UEnvBootArgs;
+     if (UEnvFDTDir != NULL && UEnvFDTFile != NULL) {
+       BootConfig->BootOptions[0].DtbPath = AllocatePool((StrLen(UEnvFDTDir) + StrLen(UEnvFDTFile) + 2) * sizeof (CHAR16));
+diff --git a/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.h b/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.h
+index 49bbd95..d1137dc 100644
+--- a/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.h
++++ b/Silicon/NVIDIA/Application/L4TLauncher/L4TLauncher.h
+@@ -59,11 +59,17 @@
+ #define UENV_KEY_FDTFILE          L"fdtfile="
+ #define UENV_KEY_BOOTARGS         L"bootargs="
+ 
++// Custom kernel arguments set by TorizonCore Builder
++#define UENV_KEY_BOOTARGS_L       L"torizon_bootargs_l="
++#define UENV_KEY_BOOTARGS_R       L"torizon_bootargs_r="
++
+ #define UENV_KEY_KERNEL_IMAGE2    L"kernel_image2="
+ #define UENV_KEY_RAMDISK_IMAGE2   L"ramdisk_image2="
+ #define UENV_KEY_FDTDIR2          L"fdtdir2="
+ #define UENV_KEY_FDTFILE2         L"fdtfile2="
+ #define UENV_KEY_BOOTARGS2        L"bootargs2="
++#define UENV_KEY_BOOTARGS_L2      L"torizon_bootargs_l2="
++#define UENV_KEY_BOOTARGS_R2      L"torizon_bootargs_r2="
+ 
+ #define MAX_EXTLINUX_OPTIONS  10
+ 
