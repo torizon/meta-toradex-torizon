@@ -141,6 +141,14 @@ nss_altfiles_set_users_groups () {
 	override_dir=${IMAGE_ROOTFS}${sysconfdir}
 	nsswitch_conf=${IMAGE_ROOTFS}${sysconfdir}/nsswitch.conf
 
+	# do_image can run again on a rootfs this function has already converted,
+	# when a build stops during do_image and is restarted. /etc then holds only
+	# the reduced files, and copying them again would empty ${libdir}/passwd.
+	if grep -q '^# NSS altfiles module is installed' ${override_dir}/passwd; then
+		bbnote "nss-altfiles: users and groups are already in ${libdir}"
+		return 0
+	fi
+
 	sed -i -e '/^passwd/s/$/ altfiles/' -e '/^group/s/$/ altfiles/' -e '/^shadow/s/$/ altfiles/' ${nsswitch_conf}
 
 	install -d ${pseudo_dir}
