@@ -7,6 +7,9 @@ SRC_URI:append = " \
     file://chrome.json \
 "
 
+# Drop once the pinned meta-virtualization carries it.
+SRC_URI:append = " file://CVE-2026-92543.patch;patchdir=src/import"
+
 inherit bash-completion
 
 # Prefer docker.service instead of docker.socket as this is a critical service
